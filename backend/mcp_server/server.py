@@ -19,6 +19,7 @@ from typing import Literal, Optional
 from mcp.server.fastmcp import FastMCP
 
 from .client import AmesClient, AmesError, _otel
+from .skills import attach_skills
 
 Visibility = Literal["private", "team", "common"]
 Kind = Literal["episodic", "semantic", "procedural"]
@@ -66,8 +67,12 @@ def _slim(item: dict) -> dict:
     return {k: item[k] for k in _ITEM_FIELDS if k in item}
 
 
-def build_server(client: AmesClient, allow_write: bool = False,
+def build_server(client: AmesClient, allow_write: bool = False, env=None,
                  **fastmcp_kwargs) -> FastMCP:
+    """The tools server. `memory_retain` and the link writes exist only with `allow_write`.
+
+    Skills (`skills/list`, `skills/get`, see skills.py) are served only with `MCP_SKILLS=1`.
+    """
     mcp = FastMCP("agent-memory-es", **fastmcp_kwargs)
 
     @mcp.tool()
@@ -183,7 +188,7 @@ def build_server(client: AmesClient, allow_write: bool = False,
             with _tool_span("memory_links_reject") as record:
                 return record(client.links_reject(edge_id))
 
-    return mcp
+    return attach_skills(mcp, env)
 
 
 def _recall(client, query, k, visibility, kinds, as_of) -> dict:
@@ -225,7 +230,7 @@ def make_server_from_env(env=None, **fastmcp_kwargs) -> FastMCP:
     client = AmesClient(env.get("AMES_URL", "http://localhost:8123"),
                         env.get("AMES_API_KEY", ""),
                         float(env.get("AMES_TIMEOUT", "30")))
-    return build_server(client, allow, **fastmcp_kwargs)
+    return build_server(client, allow, env=env, **fastmcp_kwargs)
 
 
 def main(argv=None) -> None:
