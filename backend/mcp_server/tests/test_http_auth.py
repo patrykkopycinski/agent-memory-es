@@ -94,3 +94,18 @@ def test_stdio_server_is_not_wrapped_differently():
     mcp = server_mod.make_server_from_env({"AMES_API_KEY": KEY, "AMES_URL": "http://ames.test"})
     names = [x.name for x in asyncio.run(mcp.list_tools())]
     assert "memory_recall" in names
+
+
+def test_key_file_is_read_when_env_key_unset(tmp_path):
+    f = tmp_path / "ames.key"
+    f.write_text(KEY + "\n")
+    assert server_mod.api_key_from_env({"AMES_API_KEY_FILE": str(f)}) == KEY
+    assert server_mod.api_key_from_env({"AMES_API_KEY": "envkey", "AMES_API_KEY_FILE": str(f)}) == "envkey"
+    assert server_mod.api_key_from_env({}) == ""
+
+
+def test_unreadable_key_file_refuses_to_start(tmp_path):
+    from mcp_server.client import AmesError
+    missing = str(tmp_path / "nope.key")
+    with pytest.raises(AmesError, match="AMES_API_KEY_FILE unreadable") as e:
+        server_mod.make_server_from_env({"AMES_API_KEY_FILE": missing, "AMES_URL": "http://ames.test"})

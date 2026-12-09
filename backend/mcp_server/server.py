@@ -3,6 +3,7 @@
 Env:
   AMES_API_KEY   required. Identity == scope: the key decides which private bank
                  and which team/common memories this server can see.
+  AMES_API_KEY_FILE  file holding the key, read once at start when AMES_API_KEY is unset
   AMES_URL       backend base URL (default http://localhost:8123)
   ALLOW_WRITE    "1"/"true"/"yes"/"on" registers memory_retain (default off)
   AMES_TIMEOUT   HTTP timeout seconds (default 30)
@@ -226,15 +227,27 @@ def _recall(client, query, k, visibility, kinds, as_of) -> dict:
     return out
 
 
+def api_key_from_env(env) -> str:
+    """AMES_API_KEY, else the contents of AMES_API_KEY_FILE (so a launchd plist names a path, not the key)."""
+    key = str(env.get("AMES_API_KEY") or "").strip()
+    path = env.get("AMES_API_KEY_FILE")
+    if key or not path:
+        return key
+    try:
+        with open(os.path.expanduser(path), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError as e:
+        raise AmesError(f"AMES_API_KEY_FILE unreadable: {e.strerror}") from None
+
+
 def make_server_from_env(env=None, **fastmcp_kwargs) -> FastMCP:
     env = os.environ if env is None else env
     allow = write_enabled(env)
-    client = AmesClient(env.get("AMES_URL", "http://localhost:8123"),
-                        env.get("AMES_API_KEY", ""),
+    key = api_key_from_env(env)
+    client = AmesClient(env.get("AMES_URL", "http://localhost:8123"), key,
                         float(env.get("AMES_TIMEOUT", "30")))
     # HTTP callers must present the same key (stdio is unaffected: no listener).
-    return guard_http(build_server(client, allow, env=env, **fastmcp_kwargs),
-                      env.get("AMES_API_KEY", ""))
+    return guard_http(build_server(client, allow, env=env, **fastmcp_kwargs), key)
 
 
 def main(argv=None) -> None:
