@@ -161,11 +161,15 @@ def _http_server(extra_env, port):
 
 
 @contextlib.asynccontextmanager
-async def _http_session(port):
+async def _http_session(port, headers=None):
     from mcp.client.streamable_http import streamable_http_client
+    from mcp.shared._httpx_utils import create_mcp_http_client
+    headers = {"x-api-key": KEY} if headers is None else headers
     for _ in range(120):
         try:
-            async with streamable_http_client(f"http://127.0.0.1:{port}/mcp") as (read, write, _):
+            async with create_mcp_http_client(headers=headers) as http, \
+                    streamable_http_client(f"http://127.0.0.1:{port}/mcp",
+                                           http_client=http) as (read, write, _):
                 async with ClientSession(read, write) as session:
                     yield session
             return

@@ -7,7 +7,8 @@ Env:
   ALLOW_WRITE    "1"/"true"/"yes"/"on" registers memory_retain (default off)
   AMES_TIMEOUT   HTTP timeout seconds (default 30)
 
-Transports: stdio (default) or streamable-http (--transport streamable-http).
+Transports: stdio (default) or streamable-http (--transport streamable-http). Over HTTP every
+request must carry the same AMES_API_KEY (x-api-key or Authorization: Bearer), else 401.
 """
 import argparse
 import contextlib
@@ -19,6 +20,7 @@ from typing import Literal, Optional
 from mcp.server.fastmcp import FastMCP
 
 from .client import AmesClient, AmesError, _otel
+from .http_auth import guard_http
 from .skills import attach_skills
 
 Visibility = Literal["private", "team", "common"]
@@ -230,7 +232,9 @@ def make_server_from_env(env=None, **fastmcp_kwargs) -> FastMCP:
     client = AmesClient(env.get("AMES_URL", "http://localhost:8123"),
                         env.get("AMES_API_KEY", ""),
                         float(env.get("AMES_TIMEOUT", "30")))
-    return build_server(client, allow, env=env, **fastmcp_kwargs)
+    # HTTP callers must present the same key (stdio is unaffected: no listener).
+    return guard_http(build_server(client, allow, env=env, **fastmcp_kwargs),
+                      env.get("AMES_API_KEY", ""))
 
 
 def main(argv=None) -> None:

@@ -34,8 +34,9 @@ so enable writes deliberately.
     AMES_API_KEY=... python -m mcp_server                                  # stdio
     AMES_API_KEY=... python -m mcp_server --transport streamable-http --port 8124   # http://127.0.0.1:8124/mcp
 
-The HTTP transport has NO auth of its own and uses the server's single key: keep it on loopback
-(default) or behind an authenticating proxy. Prefer stdio, one server per identity.
+The HTTP transport requires the server's own key on every request (`x-api-key: <key>` or
+`Authorization: Bearer <key>`); without it the answer is 401 and nothing reaches the MCP layer.
+Keep it on loopback (default) anyway. Prefer stdio, one server per identity.
 
 Claude Code:  `claude mcp add ames -e AMES_API_KEY=... -e AMES_URL=http://localhost:8123 -- python -m mcp_server` (cwd `backend/`)
 Hermes (`config.yaml`): `mcp_servers: {ames: {command: python3, args: ["-m","mcp_server"], cwd: .../backend, env: {AMES_API_KEY: ..., ALLOW_WRITE: "0"}}}`
