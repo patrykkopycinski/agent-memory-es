@@ -3,11 +3,13 @@
 Env:
   AMES_API_KEY   required. Identity == scope: the key decides which private bank
                  and which team/common memories this server can see.
+  AMES_API_KEY_FILE  file holding the key, read once at start when AMES_API_KEY is unset
   AMES_URL       backend base URL (default http://localhost:8123)
   ALLOW_WRITE    "1"/"true"/"yes"/"on" registers memory_retain (default off)
   AMES_TIMEOUT   HTTP timeout seconds (default 30)
 
-Transports: stdio (default) or streamable-http (--transport streamable-http).
+Transports: stdio (default) or streamable-http (--transport streamable-http). Over HTTP every
+request must carry the same AMES_API_KEY (x-api-key or Authorization: Bearer), else 401.
 """
 import argparse
 import contextlib
@@ -19,6 +21,8 @@ from typing import Literal, Optional
 from mcp.server.fastmcp import FastMCP
 
 from .client import AmesClient, AmesError, _otel
+from .http_auth import guard_http
+from .skills import attach_skills
 
 Visibility = Literal["private", "team", "common"]
 Kind = Literal["episodic", "semantic", "procedural"]
@@ -66,8 +70,12 @@ def _slim(item: dict) -> dict:
     return {k: item[k] for k in _ITEM_FIELDS if k in item}
 
 
-def build_server(client: AmesClient, allow_write: bool = False,
+def build_server(client: AmesClient, allow_write: bool = False, env=None,
                  **fastmcp_kwargs) -> FastMCP:
+    """The tools server. `memory_retain` and the link writes exist only with `allow_write`.
+
+    Skills (`skills/list`, `skills/get`, see skills.py) are served only with `MCP_SKILLS=1`.
+    """
     mcp = FastMCP("agent-memory-es", **fastmcp_kwargs)
 
     @mcp.tool()
@@ -183,7 +191,7 @@ def build_server(client: AmesClient, allow_write: bool = False,
             with _tool_span("memory_links_reject") as record:
                 return record(client.links_reject(edge_id))
 
-    return mcp
+    return attach_skills(mcp, env)
 
 
 def _recall(client, query, k, visibility, kinds, as_of) -> dict:
@@ -219,13 +227,27 @@ def _recall(client, query, k, visibility, kinds, as_of) -> dict:
     return out
 
 
+def api_key_from_env(env) -> str:
+    """AMES_API_KEY, else the contents of AMES_API_KEY_FILE (so a launchd plist names a path, not the key)."""
+    key = str(env.get("AMES_API_KEY") or "").strip()
+    path = env.get("AMES_API_KEY_FILE")
+    if key or not path:
+        return key
+    try:
+        with open(os.path.expanduser(path), encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError as e:
+        raise AmesError(f"AMES_API_KEY_FILE unreadable: {e.strerror}") from None
+
+
 def make_server_from_env(env=None, **fastmcp_kwargs) -> FastMCP:
     env = os.environ if env is None else env
     allow = write_enabled(env)
-    client = AmesClient(env.get("AMES_URL", "http://localhost:8123"),
-                        env.get("AMES_API_KEY", ""),
+    key = api_key_from_env(env)
+    client = AmesClient(env.get("AMES_URL", "http://localhost:8123"), key,
                         float(env.get("AMES_TIMEOUT", "30")))
-    return build_server(client, allow, **fastmcp_kwargs)
+    # HTTP callers must present the same key (stdio is unaffected: no listener).
+    return guard_http(build_server(client, allow, env=env, **fastmcp_kwargs), key)
 
 
 def main(argv=None) -> None:
